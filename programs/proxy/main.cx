@@ -84,6 +84,9 @@ func targetDial(handle i32, host str, port i32, encrypted bool) { global links
 	links[peer].peer = handle
 	links[handle].peer = peer
 	links[handle].stage = LinkStageDialing
+	// Nothing more is read before the way is open.
+	links[handle].paused = true
+	set = net.ReadPauseSet(handle, true)
 }
 
 // greetingTake reads the methods of a SOCKS5 client. Only "no
@@ -202,6 +205,9 @@ func connectedTake(handle i32) { global links; global mode
 	}
 	linkSend(handle, links[client].early)
 	links[client].early = []ui8{}
+	links[client].paused = false
+	var set bool = net.ReadPauseSet(client, false)
+	linkPeerPause(handle)
 }
 
 func errorTake(handle i32, detail i32) { global links; global mode
@@ -229,7 +235,7 @@ func acceptedTake(handle i32) { global mode
 	set = net.TimeoutSet(handle, HandshakeMilliseconds)
 }
 
-func main() { global updateNumber; global links; global mode; global serverHost; global serverPort; global masterKey
+func main() { global links; global mode; global serverHost; global serverPort; global masterKey
 	var listenHost str = argumentValueRead("listen-host", "127.0.0.1")
 	var listenPort i32 = string.ParseDecimalI32(argumentValueRead("listen-port", "1080"))
 	var modeText str = argumentValueRead("mode", "socks5")
@@ -240,7 +246,6 @@ func main() { global updateNumber; global links; global mode; global serverHost;
 	var trigger i32
 	var message i32
 	var detail i32
-	var wait i32
 	var i i32
 	serverHost = argumentValueRead("server-host", "")
 	serverPort = string.ParseDecimalI32(argumentValueRead("server-port", "8388"))
@@ -262,12 +267,7 @@ func main() { global updateNumber; global links; global mode; global serverHost;
 	masterKey = shadowsocks.KeyOfPassword(password)
 	listener = net.TCPListen(listenHost, listenPort)
 	for true {
-		wait = 1000
-		if waitingFlush() {
-			wait = 1
-		}
-		count = net.Update(wait)
-		updateNumber++
+		count = net.Update(1000)
 		for i = 0; i < count; i++ {
 			handle, trigger, message, detail = net.ReadyNext()
 			if trigger == net.TriggerListening {
@@ -283,6 +283,8 @@ func main() { global updateNumber; global links; global mode; global serverHost;
 				dataTake(handle, message, detail)
 			} else if trigger == net.TriggerConnected {
 				connectedTake(handle)
+			} else if trigger == net.TriggerSent {
+				linkSent(handle)
 			} else if trigger == net.TriggerError {
 				errorTake(handle, detail)
 			} else if trigger == net.TriggerClosed || trigger == net.TriggerTimeout {

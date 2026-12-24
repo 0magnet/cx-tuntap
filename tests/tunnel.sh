@@ -58,6 +58,9 @@ ${CX:-cx} --enable=net,cipher --output-mode=instant programs/proxy ++mode=client
 tuntap -allow 192.0.2.2 programs/socks5-capture.cx 127.0.0.1 1080
 check "a captured connection goes through the encrypted proxy" "hello from far" "$(get /a.txt)"
 curl -s -m 20 http://198.51.100.7/big | cmp - "$work/www/big"; check "20 MB arrive whole through the proxy" 0 $?
+curl -s -m 20 --limit-rate 1k http://198.51.100.7/big -o /dev/null & slow=$!; sleep 2
+check "a stalled download holds up no other" "hello from far" "$(get /a.txt)"
+kill "$slow"
 check "the CX program decided" 1 "$(grep -c '198.51.100.7 80: socks5 127.0.0.1:1080 by program' "$work/log" | awk '{print ($1>=2)}')"
 check "nothing else left the machine" 0 "$(grep ' tcp ' "$work/log" | grep -c '198.51.100.7.*accept')"
 check "a name is looked up through the proxy" 198.51.100.7 "$(dig +short +time=5 +tries=1 @198.51.100.7 far.test)"

@@ -56,7 +56,7 @@ UDP is dropped, so browsers use TCP instead of QUIC.
 ## The proxy
 
 `programs/proxy` runs with `cx` alone, without the adapter. It needs a cx with
-[skycoin-cx#918](https://github.com/skycoin/skycoin-cx/pull/918).
+[skycoin-cx#920](https://github.com/skycoin/skycoin-cx/pull/920).
 
 ```
 cx --enable=net,cipher programs/proxy ++mode=socks5 ++listen-port=1080
@@ -84,9 +84,6 @@ against go-shadowsocks2 as the client and as the server.
 
 - The proxy is a test. It does not detect replayed connections, the password is
   on the command line, and it carries TCP only.
-- One client that stops reading stops the other connections of the proxy until
-  it reads again or closes
-  ([skycoin-cx#919](https://github.com/skycoin/skycoin-cx/issues/919)).
 - A connection ends in both directions when one side closes its half.
 - When cx-tuntap stops, traffic goes out directly again. There is no kill
   switch.

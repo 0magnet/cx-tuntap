@@ -9,6 +9,12 @@ const LinkCount = 1024
 // WriteSize is the most net.Write takes between two updates.
 const WriteSize = 16384
 
+// CloseMilliseconds is how long a closed connection may still send.
+const CloseMilliseconds = 30000
+
+// WaitingMax is how much may wait for a connection before its peer is paused.
+const WaitingMax = 65536
+
 const LinkStageFree = 0
 const LinkStageGreeting = 1
 const LinkStageRequest = 2
@@ -31,17 +37,15 @@ type Link struct {
 	early []ui8
 	// waiting is a Go bytes.Buffer of what net.Write did not take yet.
 	waiting i32
-	// writable is what net.Write still takes before the next update.
-	writable i32
-	// writableUpdate is the update writable is of.
-	writableUpdate i32
+	// full says net.Write takes no more until net.TriggerSent.
+	full bool
+	// paused says the reads are stopped.
+	paused bool
 	// closing says to close when nothing waits any more.
 	closing bool
 }
 
 var links [1024]Link
-// updateNumber counts the calls of net.Update.
-var updateNumber i32
 var masterKey []ui8
 
 func linkOpen(handle i32, stage i32, connected bool, encrypted bool) { global links
@@ -55,8 +59,10 @@ func linkOpen(handle i32, stage i32, connected bool, encrypted bool) { global li
 	}
 	links[handle].early = []ui8{}
 	links[handle].waiting = gobytes.NewBuffer([]ui8{})
-	links[handle].writable = WriteSize
 	links[handle].closing = false
+	links[handle].full = false
+	links[handle].paused = false
+	var set bool = net.WriteWaitSet(handle, false)
 }
 
 func linkWaits(handle i32) (waits bool) { global links
@@ -81,10 +87,12 @@ func linkFree(handle i32) { global links
 // linkEnd closes both sides, the other one after what waits for it is sent.
 func linkEnd(handle i32) { global links
 	var peer i32 = links[handle].peer
+	var set bool
 	linkFree(handle)
 	if peer != 0 && links[peer].stage != LinkStageFree {
 		links[peer].peer = 0
 		links[peer].closing = true
+		set = net.TimeoutSet(peer, CloseMilliseconds)
 		if !linkWaits(peer) || !links[peer].connected {
 			linkFree(peer)
 		}
@@ -92,20 +100,57 @@ func linkEnd(handle i32) { global links
 }
 
 // linkFlush gives net.Write what waits, as much as it takes.
-func linkFlush(handle i32) { global links; global updateNumber
-	if !linkWaits(handle) || !links[handle].connected {
+func linkFlush(handle i32) { global links
+	var part []ui8
+	var taken i32
+	var count i32
+	var problem str
+	if !links[handle].connected {
 		return
 	}
-	if links[handle].writableUpdate != updateNumber {
-		links[handle].writableUpdate = updateNumber
-		links[handle].writable = WriteSize
-	}
-	var part []ui8 = gobytes.BufferNext(links[handle].waiting, links[handle].writable)
-	links[handle].writable = links[handle].writable - net.Write(handle, part, len(part))
-	if !linkWaits(handle) {
-		if links[handle].closing {
-			linkFree(handle)
+	for linkWaits(handle) && !links[handle].full {
+		part = gobytes.BufferNext(links[handle].waiting, WriteSize)
+		taken = net.Write(handle, part, len(part))
+		if taken < len(part) {
+			// What was not taken goes back before the rest.
+			var kept i32 = gobytes.NewBuffer(part)
+			part = gobytes.BufferNext(kept, taken)
+			part = gobytes.BufferNext(links[handle].waiting, gobytes.BufferLen(links[handle].waiting))
+			count, problem = gobytes.BufferWrite(kept, part)
+			gobytes.ReferenceRelease(links[handle].waiting)
+			links[handle].waiting = kept
+			links[handle].full = true
 		}
+	}
+	linkPeerPause(handle)
+	if !linkWaits(handle) && links[handle].closing {
+		linkFree(handle)
+	}
+}
+
+// linkSent takes net.TriggerSent: there is room for more.
+func linkSent(handle i32) { global links
+	links[handle].full = false
+	if linkWaits(handle) {
+		linkFlush(handle)
+	}
+}
+
+// linkPeerPause stops the reads of the peer while too much of what it sent
+// waits, so a slow connection slows its own peer and no other.
+func linkPeerPause(handle i32) { global links
+	var peer i32 = links[handle].peer
+	var length i32 = gobytes.BufferLen(links[handle].waiting)
+	var set bool
+	if peer == 0 {
+		return
+	}
+	if !links[peer].paused && length > WaitingMax {
+		links[peer].paused = true
+		set = net.ReadPauseSet(peer, true)
+	} else if links[peer].paused && length < WriteSize {
+		links[peer].paused = false
+		set = net.ReadPauseSet(peer, false)
 	}
 }
 
@@ -122,9 +167,6 @@ func linkSend(handle i32, bytes []ui8) { global links; global masterKey
 		count, problem = gobytes.BufferWrite(links[handle].waiting, bytes)
 	}
 	linkFlush(handle)
-	if links[handle].stage != LinkStageFree && linkWaits(handle) {
-		waitingAdd(handle)
-	}
 }
 
 // linkReceive returns what came, opened when the connection is encrypted.

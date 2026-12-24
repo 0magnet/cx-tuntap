@@ -3,7 +3,7 @@ module github.com/0magnet/cx-tuntap
 go 1.27.5
 
 require (
-	github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261223011448-e56fb3542f10
+	github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261224055445-a3443709623e
 	github.com/vishvananda/netlink v1.3.1
 	golang.org/x/sys v0.51.0
 	gvisor.dev/gvisor v0.0.0-20261224034646-b1507870c4d3

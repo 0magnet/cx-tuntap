@@ -1,0 +1,35 @@
+package main
+
+// The connections with bytes that wait, so a round of the main loop looks at
+// them alone. A handle leaves the list when the loop finds nothing waits.
+var waitingHandles []i32
+
+func waitingAdd(handle i32) { global waitingHandles
+	var i i32
+	for i = 0; i < len(waitingHandles); i++ {
+		if waitingHandles[i] == handle {
+			return
+		}
+	}
+	waitingHandles = append(waitingHandles, handle)
+}
+
+// waitingFlush writes what waits and says whether some still does.
+func waitingFlush() (waits bool) { global waitingHandles; global links
+	var still []i32 = []i32{}
+	var i i32
+	if len(waitingHandles) == 0 {
+		return
+	}
+	for i = 0; i < len(waitingHandles); i++ {
+		var handle i32 = waitingHandles[i]
+		if links[handle].stage != LinkStageFree {
+			linkFlush(handle)
+		}
+		if links[handle].stage != LinkStageFree && linkWaits(handle) {
+			still = append(still, handle)
+		}
+	}
+	waitingHandles = still
+	waits = len(still) > 0
+}

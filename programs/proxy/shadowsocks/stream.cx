@@ -1,0 +1,163 @@
+package shadowsocks
+
+import "sys/cipher"
+import "sys/gobytes"
+import "sys/gomd5"
+import "sys/gosha1"
+import "sys/string"
+
+// One direction of a Shadowsocks connection with chacha20-ietf-poly1305
+// (https://shadowsocks.org/doc/aead.html): a salt, then chunks of a sealed
+// length and a sealed payload.
+
+// PayloadLengthMax is the most one chunk holds.
+const PayloadLengthMax = 16383
+const SaltLength = 32
+const TagLength = 16
+
+// Stream seals or opens one direction. An empty subkey says the salt was not
+// sent or not read yet.
+type Stream struct {
+	subkey []ui8
+	nonce []ui8
+	// payloadLength is the length read of the chunk that comes, -1 for none.
+	payloadLength i32
+	// unread is a Go bytes.Buffer of what came and is not opened yet.
+	unread i32
+}
+
+// KeyOfPassword returns the master key of a password, as EVP_BytesToKey of
+// OpenSSL makes it.
+func KeyOfPassword(password str) (key []ui8) {
+	var secret []ui8 = string.BytesOfString(password)
+	var first []ui8 = gomd5.Sum(secret)
+	key = gobytes.Join([][]ui8{first, gomd5.Sum(gobytes.Join([][]ui8{first, secret}, []ui8{}))}, []ui8{})
+}
+
+// hmacSha1OfBytes returns the HMAC of message (RFC 2104). A key has at most
+// 64 bytes here.
+func hmacSha1OfBytes(key []ui8, message []ui8) (mac []ui8) {
+	var none []ui8 = []ui8{}
+	var inner []ui8 = []ui8{}
+	var outer []ui8 = []ui8{}
+	var i i32
+	for i = 0; i < 64; i++ {
+		var keyByte i32 = 0
+		if i < len(key) {
+			keyByte = ui8.i32(key[i])
+		}
+		inner = append(inner, i32.ui8(keyByte ^ 54))
+		outer = append(outer, i32.ui8(keyByte ^ 92))
+	}
+	inner = gosha1.Sum(gobytes.Join([][]ui8{inner, message}, none))
+	mac = gosha1.Sum(gobytes.Join([][]ui8{outer, inner}, none))
+}
+
+// subkeyOf is HKDF-SHA1 (RFC 5869) of key with the info "ss-subkey".
+func subkeyOf(key []ui8, salt []ui8) (subkey []ui8) {
+	var none []ui8 = []ui8{}
+	var info []ui8 = string.BytesOfString("ss-subkey")
+	var extracted []ui8 = hmacSha1OfBytes(salt, key)
+	var first []ui8 = hmacSha1OfBytes(extracted, gobytes.Join([][]ui8{info, []ui8{1UB}}, none))
+	var second []ui8 = hmacSha1OfBytes(extracted, gobytes.Join([][]ui8{first, info, []ui8{2UB}}, none))
+	var i i32
+	subkey = []ui8{}
+	for i = 0; i < 20; i++ {
+		subkey = append(subkey, first[i])
+	}
+	for i = 0; i < 12; i++ {
+		subkey = append(subkey, second[i])
+	}
+}
+
+// StreamStart makes stream new. StreamRelease frees its buffer.
+func StreamStart(stream *Stream) {
+	stream.subkey = []ui8{}
+	stream.nonce = []ui8{0UB, 0UB, 0UB, 0UB, 0UB, 0UB, 0UB, 0UB, 0UB, 0UB, 0UB, 0UB}
+	stream.payloadLength = -1
+	stream.unread = gobytes.NewBuffer([]ui8{})
+}
+
+func StreamRelease(stream *Stream) {
+	gobytes.ReferenceRelease(stream.unread)
+}
+
+func nonceNext(stream *Stream) {
+	var i i32
+	for i = 0; i < 12; i++ {
+		var next i32 = ui8.i32(stream.nonce[i]) + 1
+		stream.nonce[i] = i32.ui8(next & 255)
+		if next < 256 {
+			return
+		}
+	}
+}
+
+// StreamSeal writes plain to sealed, a Go bytes.Buffer, as chunks, and the
+// salt before the first one.
+func StreamSeal(stream *Stream, key []ui8, plain []ui8, sealed i32) {
+	var none []ui8 = []ui8{}
+	var left i32 = gobytes.NewBuffer(plain)
+	var part []ui8
+	var ok bool
+	var count i32
+	var problem str
+	if len(stream.subkey) == 0 {
+		var pubKey []ui8
+		var salt []ui8
+		// A new secret key is 32 random bytes, which is what a salt is.
+		pubKey, salt = cipher.KeyPairGenerate()
+		stream.subkey = subkeyOf(key, salt)
+		count, problem = gobytes.BufferWrite(sealed, salt)
+	}
+	for gobytes.BufferLen(left) > 0 {
+		var payload []ui8 = gobytes.BufferNext(left, PayloadLengthMax)
+		var header []ui8 = []ui8{i32.ui8(len(payload) >> 8), i32.ui8(len(payload) & 255)}
+		part, ok = cipher.ChaCha20Poly1305Seal(stream.subkey, stream.nonce, none, header)
+		nonceNext(stream)
+		count, problem = gobytes.BufferWrite(sealed, part)
+		part, ok = cipher.ChaCha20Poly1305Seal(stream.subkey, stream.nonce, none, payload)
+		nonceNext(stream)
+		count, problem = gobytes.BufferWrite(sealed, part)
+	}
+	gobytes.ReferenceRelease(left)
+}
+
+// StreamOpen adds received to the stream and writes the payloads that are
+// complete to plain, a Go bytes.Buffer. valid is false when the other end
+// has another key.
+func StreamOpen(stream *Stream, key []ui8, received []ui8, plain i32) (valid bool) {
+	var none []ui8 = []ui8{}
+	var opened []ui8
+	var count i32
+	var problem str
+	valid = true
+	count, problem = gobytes.BufferWrite(stream.unread, received)
+	if len(stream.subkey) == 0 {
+		if gobytes.BufferLen(stream.unread) < SaltLength {
+			return
+		}
+		stream.subkey = subkeyOf(key, gobytes.BufferNext(stream.unread, SaltLength))
+	}
+	for valid {
+		var wanted i32 = 2 + TagLength
+		if stream.payloadLength >= 0 {
+			wanted = stream.payloadLength + TagLength
+		}
+		if gobytes.BufferLen(stream.unread) < wanted {
+			return
+		}
+		opened, valid = cipher.ChaCha20Poly1305Open(stream.subkey, stream.nonce, none, gobytes.BufferNext(stream.unread, wanted))
+		nonceNext(stream)
+		if !valid {
+			return
+		}
+		if stream.payloadLength >= 0 {
+			count, problem = gobytes.BufferWrite(plain, opened)
+			stream.payloadLength = -1
+		} else {
+			stream.payloadLength = (ui8.i32(opened[0]) << 8) | ui8.i32(opened[1])
+			valid = stream.payloadLength <= PayloadLengthMax
+		}
+	}
+}

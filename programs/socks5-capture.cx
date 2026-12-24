@@ -1,0 +1,62 @@
+package main
+
+import "sys/os"
+import "sys/string"
+
+var line [512]ui8
+
+// argument returns the argument of the program at index.
+func argument(index i32) (text str) {
+	var raw [64]ui8
+	var bytes []ui8
+	var length i32
+	var i i32
+	length = os.ArgRead(index, raw)
+	bytes = []ui8{}
+	for i = 0; i < length; i++ {
+		bytes = append(bytes, raw[i])
+	}
+	text = string.StringOfBytes(bytes)
+}
+
+// word returns the word at index n of the first length bytes of line.
+func word(n i32, length i32) str { global line
+	var out []ui8
+	var i i32
+	var spaces i32
+	out = []ui8{}
+	for i = 0; i < length; i++ {
+		if line[i] == 32UB {
+			spaces++
+			continue
+		}
+		if spaces == n {
+			out = append(out, line[i])
+		}
+	}
+	return string.StringOfBytes(out)
+}
+
+// Sends every connection through the SOCKS5 proxy at the address and the
+// port it is given:
+//   cx-tuntap -capture -allow <address of the server> programs/socks5-capture.cx 127.0.0.1 1080
+func main() { global line
+	var host str
+	var port str
+	var length i32
+	if os.ArgCount() < 2 {
+		string.PrintLine("give the address and the port of the SOCKS5 proxy")
+		os.Exit(2)
+	}
+	host = argument(0)
+	port = argument(1)
+	for true {
+		length = os.InputLineRead(line)
+		if length < 0 {
+			os.Exit(0)
+		}
+		if string.EqualityByByteValue(word(0, length), "ask") {
+			printf("@tuntap answer %s socks5 %s %s\n", word(1, length), host, port)
+		}
+	}
+}

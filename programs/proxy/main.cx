@@ -1,0 +1,293 @@
+package main
+
+import "sys/net"
+import "sys/os"
+import "sys/string"
+import "shadowsocks"
+
+// A SOCKS5 proxy and a Shadowsocks client and server, in one program:
+//   cx --enable=net,cipher programs/proxy ++mode=socks5 ++listen-port=1080
+//   cx --enable=net,cipher programs/proxy ++mode=server ++listen-host=0.0.0.0 ++listen-port=8388 ++password=secret
+//   cx --enable=net,cipher programs/proxy ++mode=client ++server-host=192.0.2.1 ++server-port=8388 ++password=secret
+// Shadowsocks is chacha20-ietf-poly1305, over TCP only.
+
+const ModeSocks5 = 0
+const ModeClient = 1
+const ModeServer = 2
+
+const SocksVersion = 5
+const SocksCommandConnect = 1
+const SocksReplyDone = 0
+const SocksReplyFailed = 1
+const SocksReplyRefused = 5
+const SocksReplyNoCommand = 7
+const SocksReplyNoAddressType = 8
+
+// HandshakeMilliseconds is how long a client may take to say its target.
+const HandshakeMilliseconds = 30000
+
+var mode i32
+var serverHost str
+var serverPort i32
+
+func argumentValueRead(name str, fallback str) (value str) { global os.Args
+	var prefix str = string.Concatenation(string.Concatenation("++", name), "=")
+	var length i32 = string.ByteLength(prefix)
+	value = fallback
+	for a := 0; a < len(os.Args); a++ {
+		var argument str = os.Args[a]
+		if string.ByteIndexOfFirstSubstring(argument, prefix) == 0 {
+			value = string.SubstringByByteRange(argument, length, string.ByteLength(argument))
+		}
+	}
+}
+
+func usageExit(text str) {
+	string.PrintLine(string.Concatenation("proxy: ", text))
+	os.Exit(2)
+}
+
+func socksReply(handle i32, code i32) {
+	var reply []ui8 = []ui8{5UB, 0UB, 0UB, 1UB, 0UB, 0UB, 0UB, 0UB, 0UB, 0UB}
+	reply[1] = i32.ui8(code)
+	linkSend(handle, reply)
+}
+
+// socksRefuse replies with code and closes the client.
+func socksRefuse(handle i32, code i32) { global links
+	socksReply(handle, code)
+	links[handle].closing = true
+	if !linkWaits(handle) {
+		linkFree(handle)
+	}
+}
+
+func earlyAfter(handle i32, next i32) { global links
+	var rest []ui8 = []ui8{}
+	var i i32
+	for i = next; i < len(links[handle].early); i++ {
+		rest = append(rest, links[handle].early[i])
+	}
+	links[handle].early = rest
+}
+
+// targetDial connects the client to host and port.
+func targetDial(handle i32, host str, port i32, encrypted bool) { global links
+	var peer i32 = net.TCPDial(host, port)
+	var set bool = net.TimeoutSet(handle, 0)
+	if peer == 0 {
+		string.PrintLine("no free connection")
+		linkFree(handle)
+		return
+	}
+	linkOpen(peer, LinkStageDialing, false, encrypted)
+	links[peer].peer = handle
+	links[handle].peer = peer
+	links[handle].stage = LinkStageDialing
+}
+
+// greetingTake reads the methods of a SOCKS5 client. Only "no
+// authentication" is known.
+func greetingTake(handle i32) { global links
+	var early []ui8 = links[handle].early
+	var i i32
+	var plain bool = false
+	if len(early) < 2 {
+		return
+	}
+	if ui8.i32(early[0]) != SocksVersion {
+		linkFree(handle)
+		return
+	}
+	var count i32 = ui8.i32(early[1])
+	if len(early) < 2 + count {
+		return
+	}
+	for i = 0; i < count; i++ {
+		if ui8.i32(early[2+i]) == 0 {
+			plain = true
+		}
+	}
+	if !plain {
+		linkSend(handle, []ui8{5UB, 255UB})
+		links[handle].closing = true
+		if !linkWaits(handle) {
+			linkFree(handle)
+		}
+		return
+	}
+	linkSend(handle, []ui8{5UB, 0UB})
+	earlyAfter(handle, 2 + count)
+	links[handle].stage = LinkStageRequest
+}
+
+func requestTake(handle i32) { global links; global mode; global serverHost; global serverPort
+	var host str
+	var port i32
+	var next i32
+	if len(links[handle].early) < 4 {
+		return
+	}
+	if ui8.i32(links[handle].early[1]) != SocksCommandConnect {
+		socksRefuse(handle, SocksReplyNoCommand)
+		return
+	}
+	host, port, next = addressRead(links[handle].early, 3)
+	if next < 0 {
+		socksRefuse(handle, SocksReplyNoAddressType)
+	} else if next > 0 {
+		if mode == ModeClient {
+			// The address goes to the server in the form it has here.
+			earlyAfter(handle, 3)
+			targetDial(handle, serverHost, serverPort, true)
+		} else {
+			earlyAfter(handle, next)
+			targetDial(handle, host, port, false)
+		}
+	}
+}
+
+// targetTake reads the target a Shadowsocks client sends first.
+func targetTake(handle i32) { global links
+	var host str
+	var port i32
+	var next i32
+	host, port, next = addressRead(links[handle].early, 0)
+	if next < 0 {
+		linkFree(handle)
+	} else if next > 0 {
+		earlyAfter(handle, next)
+		targetDial(handle, host, port, false)
+	}
+}
+
+func dataTake(handle i32, message i32, length i32) { global links
+	var bytes []ui8
+	var valid bool
+	var i i32
+	bytes, valid = linkReceive(handle, message, length)
+	if !valid {
+		string.PrintLine("closed a connection with another key")
+		linkEnd(handle)
+		return
+	}
+	if links[handle].closing {
+		return
+	}
+	if links[handle].stage == LinkStageOpen {
+		linkSend(links[handle].peer, bytes)
+		return
+	}
+	for i = 0; i < len(bytes); i++ {
+		links[handle].early = append(links[handle].early, bytes[i])
+	}
+	if links[handle].stage == LinkStageGreeting {
+		greetingTake(handle)
+	}
+	if links[handle].stage == LinkStageRequest {
+		requestTake(handle)
+	} else if links[handle].stage == LinkStageTarget {
+		targetTake(handle)
+	}
+}
+
+// connectedTake opens the way between a dialed connection and its client.
+func connectedTake(handle i32) { global links; global mode
+	var client i32 = links[handle].peer
+	links[handle].connected = true
+	links[handle].stage = LinkStageOpen
+	links[client].stage = LinkStageOpen
+	if mode != ModeServer {
+		socksReply(client, SocksReplyDone)
+	}
+	linkSend(handle, links[client].early)
+	links[client].early = []ui8{}
+}
+
+func errorTake(handle i32, detail i32) { global links; global mode
+	var client i32 = links[handle].peer
+	if links[handle].stage == LinkStageDialing && !links[handle].connected && mode != ModeServer {
+		links[client].peer = 0
+		linkFree(handle)
+		if detail == net.ErrorRefused {
+			socksRefuse(client, SocksReplyRefused)
+		} else {
+			socksRefuse(client, SocksReplyFailed)
+		}
+		return
+	}
+	linkEnd(handle)
+}
+
+func acceptedTake(handle i32) { global mode
+	var set bool
+	if mode == ModeServer {
+		linkOpen(handle, LinkStageTarget, true, true)
+	} else {
+		linkOpen(handle, LinkStageGreeting, true, false)
+	}
+	set = net.TimeoutSet(handle, HandshakeMilliseconds)
+}
+
+func main() { global updateNumber; global links; global mode; global serverHost; global serverPort; global masterKey
+	var listenHost str = argumentValueRead("listen-host", "127.0.0.1")
+	var listenPort i32 = string.ParseDecimalI32(argumentValueRead("listen-port", "1080"))
+	var modeText str = argumentValueRead("mode", "socks5")
+	var password str = argumentValueRead("password", "")
+	var listener i32
+	var count i32
+	var handle i32
+	var trigger i32
+	var message i32
+	var detail i32
+	var wait i32
+	var i i32
+	serverHost = argumentValueRead("server-host", "")
+	serverPort = string.ParseDecimalI32(argumentValueRead("server-port", "8388"))
+	if string.EqualityByByteValue(modeText, "socks5") {
+		mode = ModeSocks5
+	} else if string.EqualityByByteValue(modeText, "client") {
+		mode = ModeClient
+	} else if string.EqualityByByteValue(modeText, "server") {
+		mode = ModeServer
+	} else {
+		usageExit("++mode is socks5, client or server")
+	}
+	if mode != ModeSocks5 && string.ByteLength(password) == 0 {
+		usageExit("give ++password")
+	}
+	if mode == ModeClient && string.ByteLength(serverHost) == 0 {
+		usageExit("give ++server-host")
+	}
+	masterKey = shadowsocks.KeyOfPassword(password)
+	listener = net.TCPListen(listenHost, listenPort)
+	for true {
+		wait = 1000
+		if waitingFlush() {
+			wait = 1
+		}
+		count = net.Update(wait)
+		updateNumber++
+		for i = 0; i < count; i++ {
+			handle, trigger, message, detail = net.ReadyNext()
+			if trigger == net.TriggerListening {
+				printf("%s proxy on %s port %d\n", modeText, listenHost, detail)
+			} else if handle == listener && trigger == net.TriggerError {
+				printf("proxy: listen error %d\n", detail)
+				os.Exit(1)
+			} else if trigger == net.TriggerAccepted {
+				acceptedTake(detail)
+			} else if links[handle].stage == LinkStageFree {
+				continue
+			} else if trigger == net.TriggerData {
+				dataTake(handle, message, detail)
+			} else if trigger == net.TriggerConnected {
+				connectedTake(handle)
+			} else if trigger == net.TriggerError {
+				errorTake(handle, detail)
+			} else if trigger == net.TriggerClosed || trigger == net.TriggerTimeout {
+				linkEnd(handle)
+			}
+		}
+	}
+}

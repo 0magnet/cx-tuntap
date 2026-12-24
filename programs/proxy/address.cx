@@ -1,0 +1,79 @@
+package main
+
+import "sys/string"
+
+// The address of SOCKS5 (RFC 1928, section 5), which Shadowsocks uses too: a
+// type, then 4 bytes, a length and a name, or 16 bytes, then the port.
+
+const AddressTypeIPv4 = 1
+const AddressTypeName = 3
+const AddressTypeIPv6 = 4
+
+func hexDigit(value i32) (digit ui8) {
+	if value < 10 {
+		digit = i32.ui8(48 + value)
+	} else {
+		digit = i32.ui8(87 + value)
+	}
+}
+
+func decimalAppend(text []ui8, value i32) (longer []ui8) {
+	longer = text
+	if value >= 100 {
+		longer = append(longer, i32.ui8(48 + value / 100))
+	}
+	if value >= 10 {
+		longer = append(longer, i32.ui8(48 + (value / 10) % 10))
+	}
+	longer = append(longer, i32.ui8(48 + value % 10))
+}
+
+// addressRead reads the address at start of bytes. next is where it ends, 0
+// when more bytes have to come and -1 when it is not an address.
+func addressRead(bytes []ui8, start i32) (host str, port i32, next i32) {
+	var text []ui8 = []ui8{}
+	var i i32
+	var length i32
+	var first i32 = start + 1
+	host = ""
+	port = 0
+	next = 0
+	if len(bytes) <= first {
+		return
+	}
+	var kind i32 = ui8.i32(bytes[start])
+	if kind == AddressTypeIPv4 {
+		length = 4
+	} else if kind == AddressTypeIPv6 {
+		length = 16
+	} else if kind == AddressTypeName {
+		length = ui8.i32(bytes[first])
+		first++
+	} else {
+		next = -1
+		return
+	}
+	if len(bytes) < first + length + 2 {
+		return
+	}
+	for i = 0; i < length; i++ {
+		var value i32 = ui8.i32(bytes[first+i])
+		if kind == AddressTypeName {
+			text = append(text, bytes[first+i])
+		} else if kind == AddressTypeIPv4 {
+			if i > 0 {
+				text = append(text, 46UB)
+			}
+			text = decimalAppend(text, value)
+		} else {
+			if i > 0 && i % 2 == 0 {
+				text = append(text, 58UB)
+			}
+			text = append(text, hexDigit(value / 16))
+			text = append(text, hexDigit(value % 16))
+		}
+	}
+	host = string.StringOfBytes(text)
+	port = ui8.i32(bytes[first+length]) * 256 + ui8.i32(bytes[first+length+1])
+	next = first + length + 2
+}

@@ -1,0 +1,143 @@
+package main
+
+import "sys/gobytes"
+import "sys/net"
+import "shadowsocks"
+
+const LinkCount = 1024
+
+// WriteSize is the most net.Write takes between two updates.
+const WriteSize = 16384
+
+const LinkStageFree = 0
+const LinkStageGreeting = 1
+const LinkStageRequest = 2
+const LinkStageTarget = 3
+const LinkStageDialing = 4
+const LinkStageOpen = 5
+
+// Link is one TCP connection, at the index of its net handle. peer is the
+// connection at the other side of the proxy, 0 while there is none.
+type Link struct {
+	stage i32
+	peer i32
+	// connected says the connection can be written to.
+	connected bool
+	// encrypted says the bytes on this connection are Shadowsocks.
+	encrypted bool
+	sealing shadowsocks.Stream
+	opening shadowsocks.Stream
+	// early is what came before the peer was open, in clear.
+	early []ui8
+	// waiting is a Go bytes.Buffer of what net.Write did not take yet.
+	waiting i32
+	// writable is what net.Write still takes before the next update.
+	writable i32
+	// writableUpdate is the update writable is of.
+	writableUpdate i32
+	// closing says to close when nothing waits any more.
+	closing bool
+}
+
+var links [1024]Link
+// updateNumber counts the calls of net.Update.
+var updateNumber i32
+var masterKey []ui8
+
+func linkOpen(handle i32, stage i32, connected bool, encrypted bool) { global links
+	links[handle].stage = stage
+	links[handle].peer = 0
+	links[handle].connected = connected
+	links[handle].encrypted = encrypted
+	if encrypted {
+		shadowsocks.StreamStart(&links[handle].sealing)
+		shadowsocks.StreamStart(&links[handle].opening)
+	}
+	links[handle].early = []ui8{}
+	links[handle].waiting = gobytes.NewBuffer([]ui8{})
+	links[handle].writable = WriteSize
+	links[handle].closing = false
+}
+
+func linkWaits(handle i32) (waits bool) { global links
+	waits = gobytes.BufferLen(links[handle].waiting) > 0
+}
+
+func linkFree(handle i32) { global links
+	var closed bool
+	if links[handle].stage == LinkStageFree {
+		return
+	}
+	links[handle].stage = LinkStageFree
+	gobytes.ReferenceRelease(links[handle].waiting)
+	if links[handle].encrypted {
+		shadowsocks.StreamRelease(&links[handle].sealing)
+		shadowsocks.StreamRelease(&links[handle].opening)
+	}
+	links[handle].early = []ui8{}
+	closed = net.Close(handle)
+}
+
+// linkEnd closes both sides, the other one after what waits for it is sent.
+func linkEnd(handle i32) { global links
+	var peer i32 = links[handle].peer
+	linkFree(handle)
+	if peer != 0 && links[peer].stage != LinkStageFree {
+		links[peer].peer = 0
+		links[peer].closing = true
+		if !linkWaits(peer) || !links[peer].connected {
+			linkFree(peer)
+		}
+	}
+}
+
+// linkFlush gives net.Write what waits, as much as it takes.
+func linkFlush(handle i32) { global links; global updateNumber
+	if !linkWaits(handle) || !links[handle].connected {
+		return
+	}
+	if links[handle].writableUpdate != updateNumber {
+		links[handle].writableUpdate = updateNumber
+		links[handle].writable = WriteSize
+	}
+	var part []ui8 = gobytes.BufferNext(links[handle].waiting, links[handle].writable)
+	links[handle].writable = links[handle].writable - net.Write(handle, part, len(part))
+	if !linkWaits(handle) {
+		if links[handle].closing {
+			linkFree(handle)
+		}
+	}
+}
+
+// linkSend sends bytes, sealed when the connection is encrypted.
+func linkSend(handle i32, bytes []ui8) { global links; global masterKey
+	var count i32
+	var problem str
+	if len(bytes) == 0 {
+		return
+	}
+	if links[handle].encrypted {
+		shadowsocks.StreamSeal(&links[handle].sealing, masterKey, bytes, links[handle].waiting)
+	} else {
+		count, problem = gobytes.BufferWrite(links[handle].waiting, bytes)
+	}
+	linkFlush(handle)
+	if links[handle].stage != LinkStageFree && linkWaits(handle) {
+		waitingAdd(handle)
+	}
+}
+
+// linkReceive returns what came, opened when the connection is encrypted.
+// valid is false when it cannot be opened.
+func linkReceive(handle i32, message i32, length i32) (bytes []ui8, valid bool) { global links; global masterKey
+	valid = true
+	bytes = []ui8{}
+	bytes = resize(bytes, length)
+	length = net.Read(handle, message, bytes, 0)
+	if links[handle].encrypted {
+		var plain i32 = gobytes.NewBuffer([]ui8{})
+		valid = shadowsocks.StreamOpen(&links[handle].opening, masterKey, bytes, plain)
+		bytes = gobytes.BufferNext(plain, gobytes.BufferLen(plain))
+		gobytes.ReferenceRelease(plain)
+	}
+}

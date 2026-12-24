@@ -6,7 +6,8 @@
 set -u
 cd "$(dirname "$0")/.."
 if [ "${1:-}" != inside ]; then
-	exec timeout 60 unshare -Urn "$0" inside
+	# Its own process namespace ends every helper with the test.
+	exec timeout -k 5 60 unshare -Urnpf --mount-proc --kill-child "$0" inside
 fi
 
 work=$(mktemp -d)

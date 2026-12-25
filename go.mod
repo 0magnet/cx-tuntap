@@ -13,7 +13,7 @@ require (
 	github.com/0magnet/afero v1.15.1-0.20261003211811-482680d00992 // indirect
 	github.com/0magnet/bottle v0.0.1-0.20261215212404-2f365bc61770 // indirect
 	github.com/0magnet/u-root v0.16.1-0.20261223200536-a9545dcd90f3 // indirect
-	github.com/0magnet/websh v0.0.1-0.20261224124238-ac06ddb5dada // indirect
+	github.com/0magnet/websh v0.0.1-0.20261225122653-d56416f06a18 // indirect
 	github.com/benhoyt/goawk v1.34.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect

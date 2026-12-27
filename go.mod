@@ -6,7 +6,7 @@ require (
 	github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261224055445-a3443709623e
 	github.com/vishvananda/netlink v1.3.1
 	golang.org/x/sys v0.51.0
-	gvisor.dev/gvisor v0.0.0-20261227103500-e92f05ebd5dc
+	gvisor.dev/gvisor v0.0.0-20261223221435-44ba0031a35d
 )
 
 require (

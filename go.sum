@@ -4,8 +4,8 @@ github.com/0magnet/bottle v0.0.1-0.20261227191616-cd497bcd4e7d h1:D5jvfVkeGS8UxN
 github.com/0magnet/bottle v0.0.1-0.20261227191616-cd497bcd4e7d/go.mod h1:02z8sWzqF3QH4SjMxnx5bnysFUqsw9CdUTtIj+CIxkw=
 github.com/0magnet/u-root v0.16.1-0.20261223200536-a9545dcd90f3 h1:HNj6jOTaOPwhdR/m9cLDoylIIhZ9gYXRywaYglV/Nes=
 github.com/0magnet/u-root v0.16.1-0.20261223200536-a9545dcd90f3/go.mod h1:FZYrtihg4FRUt3cOUex0T34tqXu/ZVEVG4Oi8cySh4E=
-github.com/0magnet/websh v0.0.1-0.20261228143718-e8b47a23b5c3 h1:iIRk/snTs1Lr2gViHdowBX/yuyha7Lf9KQkGZSOzgQc=
-github.com/0magnet/websh v0.0.1-0.20261228143718-e8b47a23b5c3/go.mod h1:C2G1WeuPkxIAZVHHTLjSEelRagyanYeTM7yLZ6lWi+M=
+github.com/0magnet/websh v0.0.1-0.20261228144129-e4183c19a239 h1:dPSnV35C2oI0Zij4mENSL2i9bIMUUeEf3ETNOdA63IU=
+github.com/0magnet/websh v0.0.1-0.20261228144129-e4183c19a239/go.mod h1:C2G1WeuPkxIAZVHHTLjSEelRagyanYeTM7yLZ6lWi+M=
 github.com/0magnet/xterm-go v0.0.1-0.20261227102636-f2e36c7e4839 h1:xqm7Xhui9DYnc3acQLLg+W1Pln55Ia5rwfNgoSvSovo=
 github.com/0magnet/xterm-go v0.0.1-0.20261227102636-f2e36c7e4839/go.mod h1:W6c6ofSTsxXuQEr1rSZ3qmfOj5a3LGB3uLQBL0/TiKc=
 github.com/benhoyt/goawk v1.34.0 h1:/5iVlJsw7rfNVoJ730QCbxsPgIsrE+FXpSrQAY27anQ=
@@ -68,10 +68,10 @@ github.com/skycoin/gltext v0.0.0-20200425002731-afdd8ff94e14 h1:A3h5e2AIp7vQTrJG
 github.com/skycoin/gltext v0.0.0-20200425002731-afdd8ff94e14/go.mod h1:Zy/QpZ0lNGam8oqDXU0wMeNe6yZbTnMueJrz8CeAzt8=
 github.com/skycoin/skycoin v0.28.9-0.20261202205804-946a7d56e0a5 h1:Jov4ZojsFjbthgQqwEE2T1Pk+m9uQOw1x+RvMUbRvnE=
 github.com/skycoin/skycoin v0.28.9-0.20261202205804-946a7d56e0a5/go.mod h1:+4Ft+vipxtNaC8XgJ2XBAcpt3cOhaJbY7k8GTshdMkM=
-github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261224055445-a3443709623e h1:8wmPLk61a0Q0FH9fzRFGHqJ63e0Axo1Np7h75arU+gg=
-github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261224055445-a3443709623e/go.mod h1:PYY6G1Kkg0nYEjXG3hTU20NJPbc8p/gdARS67S3Y78Q=
-github.com/skycoin/skycoin-cx/t0-cx-library-driver v0.0.0-20261224055445-a3443709623e h1:26soAd3YhbcFBX+x/Bflxued8wtM51U47P7NwDHJFa4=
-github.com/skycoin/skycoin-cx/t0-cx-library-driver v0.0.0-20261224055445-a3443709623e/go.mod h1:CSThBdyHdlx3L/f/EzXpoUf5SeMv77Nd7kSH+DX/Mro=
+github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261229000151-f2e6de247c03 h1:6dH7kxCCoxC0D+BK1EJ+YZ4Kb9wIXt3dYkF/FXihBuE=
+github.com/skycoin/skycoin-cx v0.9.0-alpha2.0.20261229000151-f2e6de247c03/go.mod h1:vfeDFSvHYYO13aEOLsfTsZqEWWoDkKyF9J8G5TnYbD8=
+github.com/skycoin/skycoin-cx/t0-cx-library-driver v0.0.0-20261229000151-f2e6de247c03 h1:vHoQ6mygc2uiicAOgsC8EPLQHuFfkpc4imzvcg7dDAk=
+github.com/skycoin/skycoin-cx/t0-cx-library-driver v0.0.0-20261229000151-f2e6de247c03/go.mod h1:CSThBdyHdlx3L/f/EzXpoUf5SeMv77Nd7kSH+DX/Mro=
 github.com/spf13/cobra v1.4.0/go.mod h1:Wo4iy3BUC+X2Fybo0PDqwJIv3dNRiZLHQymsfxlB84g=
 github.com/spf13/cobra v1.10.2 h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=
 github.com/spf13/cobra v1.10.2/go.mod h1:7C1pvHqHw5A4vrJfjNwvOdzYu0Gml16OCs2GRiTUUS4=

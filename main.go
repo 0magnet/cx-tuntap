@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	cx "github.com/skycoin/skycoin-cx/t11-cx-command-cx"
+	cx "github.com/skycoin/skycoin-cx/t8-cx-command-cx"
 )
 
 const usageText = `usage: cx-tuntap [flags] [program.cx [its arguments]]

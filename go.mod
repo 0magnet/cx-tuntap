@@ -13,7 +13,7 @@ require (
 	github.com/0magnet/afero v1.15.1-0.20261003211811-482680d00992 // indirect
 	github.com/0magnet/bottle v0.0.1-0.20261227191616-cd497bcd4e7d // indirect
 	github.com/0magnet/u-root v0.16.1-0.20261223200536-a9545dcd90f3 // indirect
-	github.com/0magnet/websh v0.0.1-0.20261230130233-03b1c38d545b // indirect
+	github.com/0magnet/websh v0.0.1-0.20261231132118-d228a4025d5d // indirect
 	github.com/benhoyt/goawk v1.34.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
@@ -34,7 +34,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.34 // indirect
 	github.com/skycoin/gltext v0.0.0-20200425002731-afdd8ff94e14 // indirect
 	github.com/skycoin/skycoin v0.28.9-0.20261202205804-946a7d56e0a5 // indirect
-	github.com/skycoin/skycoin-cx/t0-cx-library-driver v0.0.0-20261230122853-3217b0f46f22 // indirect
+	github.com/skycoin/skycoin-cx/t0-cx-library-driver v0.0.0-20261230160534-78848e77e3e8 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/vishvananda/netns v0.0.5 // indirect
